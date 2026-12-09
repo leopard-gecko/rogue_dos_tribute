@@ -1,4 +1,4 @@
-# Rogue DOS Tribute JEC.092 — Windows（日本語）
+# Rogue DOS Tribute JEC — Windows（日本語）
 
 この文書では、**Windows 10 / 11（64ビット）** 向けのビルド、起動、環境変数、セーブ・スコアなどの保存先について説明します。ゲームの紹介と各OS向け文書の一覧は[リポジトリのREADME](https://github.com/leopard-gecko/rogue_dos_tribute)、操作方法やアイテムの説明は[「【運命の洞窟】への案内書」](rogue_ja.html)をご覧ください。
 
@@ -195,7 +195,7 @@ make PROGRAM=rogue-dos SAVEFILE=my.save SCOREFILE=my.scr LOCKFILE=my.lck
 make dist.src
 ```
 
-`rogue_dos_tribute_jec092-src.tar.gz` が作成されます。
+`rogue_dos_tribute_jec-src.tar.gz` が作成されます。
 
 **Windowsバイナリ配布用ZIP** は、次のコマンドで作成できます。
 
@@ -203,7 +203,7 @@ make dist.src
 make dist.win
 ```
 
-`rogue_dos_tribute_jec092_windows.zip` が作成されます。展開すると **`Rogue DOS Tribute`** フォルダーが作成され、その中に **`rogue-dos.exe`**（通常版）、**`rogue-dos_original.exe`**（英語初期設定版）と説明書が入ります。`make dist.win` は両方をクリーンな状態から個別にビルドし、**1つのZIP** にまとめます。DOS版のゲーム設定は共通で、初期表示言語のみが異なります。2つの実行ファイルは既定で **`rogue-dos.save` / `rogue-dos.scr` / `rogue-dos.lck`** を共用します。同じセーブデータを複数のプロセスから同時に使用しないでください。通常の `make` で作成する `rogue.exe` は変更されません。
+`rogue_dos_tribute_jec_windows.zip` が作成されます。展開すると **`Rogue DOS Tribute`** フォルダーが作成され、その中に **`rogue-dos.exe`**（通常版）、**`rogue-dos_original.exe`**（英語初期設定版）と説明書が入ります。`make dist.win` は両方をクリーンな状態から個別にビルドし、**1つのZIP** にまとめます。DOS版のゲーム設定は共通で、初期表示言語のみが異なります。2つの実行ファイルは既定で **`rogue-dos.save` / `rogue-dos.scr` / `rogue-dos.lck`** を共用します。同じセーブデータを複数のプロセスから同時に使用しないでください。通常の `make` で作成する `rogue.exe` は変更されません。
 
 | ファイル | 用途 |
 |---|---|

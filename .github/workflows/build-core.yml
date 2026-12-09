@@ -81,44 +81,11 @@ jobs:
             mingw-w64-ucrt-x86_64-binutils
             mingw-w64-ucrt-x86_64-pdcurses
 
-      - name: Select distribution number for a release
-        env:
-          REQUESTED_RELEASE: ${{ inputs.release_number }}
-        run: |
-          set -euo pipefail
-          release_number=''
-          if [[ -n "$REQUESTED_RELEASE" ]]; then
-            [[ "$REQUESTED_RELEASE" =~ ^[0-9]{3}$ ]] || {
-              echo 'Release number must have exactly three digits.' >&2
-              exit 1
-            }
-            release_number="$REQUESTED_RELEASE"
-          elif [[ "$GITHUB_EVENT_NAME" == 'push' && "${GITHUB_REF_TYPE:-}" == 'tag' ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]{3}$ ]] || {
-              echo 'Release tag must be v plus exactly three digits.' >&2
-              exit 1
-            }
-            release_number="${GITHUB_REF_NAME#v}"
-          fi
-          if [[ -n "$release_number" ]]; then
-            echo "JEC_RELEASE=$release_number" >> "$GITHUB_ENV"
-          fi
-
       - name: Build and verify Windows distribution
         run: |
           set -euo pipefail
-          if [[ -n "${JEC_RELEASE:-}" ]]; then
-            make dist.win JEC_RELEASE="$JEC_RELEASE"
-          else
-            make dist.win
-          fi
-          shopt -s nullglob
-          archives=(rogue_dos_tribute_jec*_windows.zip)
-          if (( ${#archives[@]} != 1 )); then
-            echo "Expected one Windows distribution ZIP, found ${#archives[@]}." >&2
-            exit 1
-          fi
-          archive="${archives[0]}"
+          make dist.win
+          archive=rogue_dos_tribute_jec_windows.zip
           test -s "$archive"
           unzip -tq "$archive" > /dev/null
           for member in \
@@ -128,12 +95,6 @@ jobs:
             'Rogue DOS Tribute/README_windows_en.md'; do
             unzip -Z -1 "$archive" | grep -Fx -- "$member" > /dev/null
           done
-          if [[ -n "${JEC_RELEASE:-}" ]]; then
-            [[ "$archive" == "rogue_dos_tribute_jec${JEC_RELEASE}_windows.zip" ]] || {
-              echo "Windows ZIP name does not match release ${JEC_RELEASE}." >&2
-              exit 1
-            }
-          fi
           echo "WIN_ZIP=$archive" >> "$GITHUB_ENV"
           objdump -p rogue-dos.exe | grep 'DLL Name:' || true
           objdump -p rogue-dos_original.exe | grep 'DLL Name:' || true
@@ -142,7 +103,7 @@ jobs:
       - name: Upload Windows distribution ZIP (no outer ZIP)
         uses: actions/upload-artifact@v7
         with:
-          path: rogue_dos_tribute_jec*_windows.zip
+          path: rogue_dos_tribute_jec_windows.zip
           archive: false
           if-no-files-found: error
 
@@ -172,7 +133,7 @@ jobs:
         with:
           ref: ${{ inputs.target_sha || github.sha }}
 
-      - name: Build and validate exact source tarball
+      - name: Validate release tag and build fixed-name source tarball
         env:
           REQUESTED_RELEASE: ${{ inputs.release_number }}
         run: |
@@ -184,16 +145,16 @@ jobs:
             [[ "$GITHUB_REF_NAME" =~ ^v[0-9]{3}$ ]] || exit 1
             number="${GITHUB_REF_NAME#v}"
           fi
-          grep -Fxq "const char *release = \"DOS Tribute JEC.${number}\";" vers.c || {
-            echo "vers.c release does not match JEC.${number}." >&2
+          grep -Fxq 'const char *release = "DOS Tribute JEC";' vers.c || {
+            echo 'vers.c does not declare the fixed game version.' >&2
             exit 1
           }
-          grep -Fxq "const char version[] = \"Rogue DOS Tribute JEC.${number}\";" vers.c || {
-            echo "vers.c version does not match JEC.${number}." >&2
+          grep -Fxq 'const char version[] = "Rogue DOS Tribute JEC";' vers.c || {
+            echo 'vers.c does not declare the fixed game identity.' >&2
             exit 1
           }
-          make dist.src JEC_RELEASE="$number"
-          archive="rogue_dos_tribute_jec${number}-src.tar.gz"
+          make dist.src
+          archive="rogue_dos_tribute_jec-src.tar.gz"
           test -s "$archive"
           tar -tzf "$archive" > /dev/null
           contents=$(tar -tzf "$archive")
@@ -214,5 +175,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: release-source-tarball
-          path: rogue_dos_tribute_jec*-src.tar.gz
+          path: rogue_dos_tribute_jec-src.tar.gz
           if-no-files-found: error

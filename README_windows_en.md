@@ -1,4 +1,4 @@
-# Rogue DOS Tribute JEC.092 — Windows (English)
+# Rogue DOS Tribute JEC — Windows (English)
 
 This document explains how to build and run Rogue DOS Tribute on **64-bit Windows 10 / 11**, including environment variables and save, score, and lock file locations. For an introduction and platform documentation, see the [repository README](https://github.com/leopard-gecko/rogue_dos_tribute). For gameplay, commands, and items, see [A Guide to the Dungeons of Doom](rogue_en.html).
 
@@ -195,7 +195,7 @@ Create a full source-distribution archive from MSYS2 UCRT64 with:
 make dist.src
 ```
 
-This produces `rogue_dos_tribute_jec092-src.tar.gz`.
+This produces `rogue_dos_tribute_jec-src.tar.gz`.
 
 Create the **Windows binary distribution ZIP** with:
 
@@ -203,7 +203,7 @@ Create the **Windows binary distribution ZIP** with:
 make dist.win
 ```
 
-This creates `rogue_dos_tribute_jec092_windows.zip`. Extracting it creates a top-level folder named **`Rogue DOS Tribute`**, containing **`rogue-dos.exe`** (standard edition), **`rogue-dos_original.exe`** (English-initial edition), and the documentation. `make dist.win` separately rebuilds both editions from clean objects and packages them in **one ZIP**. The DOS gameplay defaults remain the same; only the initial display language differs. Both executables share the default **`rogue-dos.save` / `rogue-dos.scr` / `rogue-dos.lck`** files. Do not use the same saved game concurrently from two processes. Ordinary `make` still builds `rogue.exe`.
+This creates `rogue_dos_tribute_jec_windows.zip`. Extracting it creates a top-level folder named **`Rogue DOS Tribute`**, containing **`rogue-dos.exe`** (standard edition), **`rogue-dos_original.exe`** (English-initial edition), and the documentation. `make dist.win` separately rebuilds both editions from clean objects and packages them in **one ZIP**. The DOS gameplay defaults remain the same; only the initial display language differs. Both executables share the default **`rogue-dos.save` / `rogue-dos.scr` / `rogue-dos.lck`** files. Do not use the same saved game concurrently from two processes. Ordinary `make` still builds `rogue.exe`.
 
 | File | Purpose |
 |---|---|

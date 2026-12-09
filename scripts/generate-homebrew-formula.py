@@ -23,7 +23,7 @@ def main():
     if not re.fullmatch(r"v[0-9]{3}", args.tag, flags=re.ASCII):
         parser.error("release tag must consist of v and exactly three digits")
     number = args.tag[1:]
-    expected = f"rogue_dos_tribute_jec{number}-src.tar.gz"
+    expected = "rogue_dos_tribute_jec-src.tar.gz"
     if args.source.name != expected:
         parser.error(f"source archive must be {expected}, got {args.source.name}")
     if not args.source.is_file() or not args.source.stat().st_size:

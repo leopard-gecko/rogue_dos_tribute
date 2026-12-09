@@ -31,9 +31,8 @@ else ifeq ($(ROGUE_BUILD),unix)
 # Override variables on the make command line when local adjustments are needed.
 ###############################################################################
 
-# Default distribution number; release workflows override it with JEC_RELEASE.
-JEC_RELEASE ?= 092
-DISTNAME = rogue_dos_tribute_jec$(JEC_RELEASE)
+# The distribution archive name stays fixed; GitHub tags identify releases.
+DISTNAME = rogue_dos_tribute_jec
 PROG ?=
 
 -include config.mk

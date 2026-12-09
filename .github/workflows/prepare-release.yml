@@ -84,17 +84,15 @@ jobs:
         with:
           ref: ${{ steps.check.outputs.target_sha }}
 
-      - name: Verify version string before building
-        env:
-          RELEASE_NUMBER: ${{ steps.check.outputs.release_number }}
+      - name: Verify the fixed game version before building
         run: |
           set -euo pipefail
-          grep -Fxq "const char *release = \"DOS Tribute JEC.${RELEASE_NUMBER}\";" vers.c || {
-            echo "vers.c must declare DOS Tribute JEC.${RELEASE_NUMBER}." >&2
+          grep -Fxq 'const char *release = "DOS Tribute JEC";' vers.c || {
+            echo 'vers.c must declare the fixed game version DOS Tribute JEC.' >&2
             exit 1
           }
-          grep -Fxq "const char version[] = \"Rogue DOS Tribute JEC.${RELEASE_NUMBER}\";" vers.c || {
-            echo "vers.c must declare Rogue DOS Tribute JEC.${RELEASE_NUMBER}." >&2
+          grep -Fxq 'const char version[] = "Rogue DOS Tribute JEC";' vers.c || {
+            echo 'vers.c must declare the fixed game identity.' >&2
             exit 1
           }
 
@@ -149,10 +147,10 @@ jobs:
           fi
           source_file="${sources[0]}"
           windows_file="${windows[0]}"
-          [[ "$(basename "$source_file")" == "rogue_dos_tribute_jec${RELEASE_NUMBER}-src.tar.gz" ]] || {
+          [[ "$(basename "$source_file")" == "rogue_dos_tribute_jec-src.tar.gz" ]] || {
             echo 'Source filename does not match release number.' >&2; exit 1;
           }
-          [[ "$(basename "$windows_file")" == "rogue_dos_tribute_jec${RELEASE_NUMBER}_windows.zip" ]] || {
+          [[ "$(basename "$windows_file")" == "rogue_dos_tribute_jec_windows.zip" ]] || {
             echo 'Windows ZIP filename does not match release number.' >&2; exit 1;
           }
           contents=$(tar -tzf "$source_file")

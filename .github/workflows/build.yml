@@ -1,4 +1,4 @@
-name: Build Rogue DOS Tribute (JEC.092)
+name: Build Rogue DOS Tribute JEC
 
 on:
   push:
@@ -56,8 +56,11 @@ jobs:
             echo 'Release tag must be v plus exactly three digits.' >&2; exit 1;
           }
           number="${GITHUB_REF_NAME#v}"
-          grep -Fxq "const char *release = \"DOS Tribute JEC.${number}\";" vers.c || {
-            echo "vers.c release does not match ${number}." >&2; exit 1;
+          grep -Fxq 'const char *release = "DOS Tribute JEC";' vers.c || {
+            echo 'vers.c does not declare the fixed game version.' >&2; exit 1;
+          }
+          grep -Fxq 'const char version[] = "Rogue DOS Tribute JEC";' vers.c || {
+            echo 'vers.c does not declare the fixed game identity.' >&2; exit 1;
           }
           shopt -s nullglob
           sources=(release/source/*.tar.gz)
@@ -68,10 +71,10 @@ jobs:
           fi
           source_file="${sources[0]}"
           windows_file="${windows[0]}"
-          [[ "$(basename "$source_file")" == "rogue_dos_tribute_jec${number}-src.tar.gz" ]] || {
+          [[ "$(basename "$source_file")" == "rogue_dos_tribute_jec-src.tar.gz" ]] || {
             echo 'Source archive name does not match tag.' >&2; exit 1;
           }
-          [[ "$(basename "$windows_file")" == "rogue_dos_tribute_jec${number}_windows.zip" ]] || {
+          [[ "$(basename "$windows_file")" == "rogue_dos_tribute_jec_windows.zip" ]] || {
             echo 'Windows archive name does not match tag.' >&2; exit 1;
           }
           tar -tzf "$source_file" > /dev/null
