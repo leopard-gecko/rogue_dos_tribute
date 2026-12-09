@@ -1,0 +1,22 @@
+class RogueDos < Formula
+  desc "DOS Rogue 1.48 tribute with Japanese/English and color support"
+  homepage "https://github.com/leopard-gecko/rogue_dos_tribute"
+  url "@SOURCE_URL@"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  def install
+    args = %W[
+      --prefix=#{prefix}
+      --program=rogue-dos
+      --docdir=#{share}/doc/rogue-dos
+    ]
+
+    system "./configure", *args
+    system "make", "install"
+  end
+
+  test do
+    system "#{bin}/rogue-dos", "-s"
+  end
+end

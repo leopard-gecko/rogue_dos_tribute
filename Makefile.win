@@ -42,7 +42,9 @@ include sources.mk
 CFILES = $(ROGUE_COMMON_CFILES) $(ROGUE_WINDOWS_CFILES)
 OBJS = $(CFILES:.c=.win.o)
 ICON_OBJ = windows/rogue-icon.win.o
-WIN_DISTNAME = rogue_dos_tribute_jec092_windows
+# Release workflows may select the tag's three-digit distribution number.
+JEC_RELEASE ?= 092
+WIN_DISTNAME = rogue_dos_tribute_jec$(JEC_RELEASE)_windows
 WIN_DIST_PROGRAM = rogue-dos
 WIN_DIST_ORIGINAL = $(WIN_DIST_PROGRAM)_original
 # The two distributed executables share data paths. Preserve caller overrides,

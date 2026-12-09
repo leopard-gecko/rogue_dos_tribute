@@ -1,0 +1,218 @@
+name: Build Rogue DOS Tribute JEC (shared jobs)
+
+# Reused by normal CI, tag pushes and the browser-only Prepare release workflow.
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Exact commit to build; blank means the triggering commit
+        type: string
+        required: false
+        default: ''
+      release_number:
+        description: Three-digit JEC number; blank for ordinary CI
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linux-x64 }
+          - { os: macos-15, name: macos-arm64 }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_sha || github.sha }}
+
+      - name: Install Linux curses development libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libncurses-dev
+
+      - name: Build normal and English-initial variants
+        run: |
+          set -eu
+          make
+          mkdir -p dist
+          cp rogue dist/rogue
+          make PROGRAM=rogue_original SAVEFILE=rogue.save SCOREFILE=rogue.scr LOCKFILE=rogue.lck original
+          cp rogue_original dist/rogue_original
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rogue-dos-tribute-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: windows-ucrt64-x64
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Configure Git line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_sha || github.sha }}
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            zip
+            unzip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pdcurses
+
+      - name: Select distribution number for a release
+        env:
+          REQUESTED_RELEASE: ${{ inputs.release_number }}
+        run: |
+          set -euo pipefail
+          release_number=''
+          if [[ -n "$REQUESTED_RELEASE" ]]; then
+            [[ "$REQUESTED_RELEASE" =~ ^[0-9]{3}$ ]] || {
+              echo 'Release number must have exactly three digits.' >&2
+              exit 1
+            }
+            release_number="$REQUESTED_RELEASE"
+          elif [[ "$GITHUB_EVENT_NAME" == 'push' && "${GITHUB_REF_TYPE:-}" == 'tag' ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]{3}$ ]] || {
+              echo 'Release tag must be v plus exactly three digits.' >&2
+              exit 1
+            }
+            release_number="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ -n "$release_number" ]]; then
+            echo "JEC_RELEASE=$release_number" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build and verify Windows distribution
+        run: |
+          set -euo pipefail
+          if [[ -n "${JEC_RELEASE:-}" ]]; then
+            make dist.win JEC_RELEASE="$JEC_RELEASE"
+          else
+            make dist.win
+          fi
+          shopt -s nullglob
+          archives=(rogue_dos_tribute_jec*_windows.zip)
+          if (( ${#archives[@]} != 1 )); then
+            echo "Expected one Windows distribution ZIP, found ${#archives[@]}." >&2
+            exit 1
+          fi
+          archive="${archives[0]}"
+          test -s "$archive"
+          unzip -tq "$archive" > /dev/null
+          for member in \
+            'Rogue DOS Tribute/rogue-dos.exe' \
+            'Rogue DOS Tribute/rogue-dos_original.exe' \
+            'Rogue DOS Tribute/README_windows_ja.md' \
+            'Rogue DOS Tribute/README_windows_en.md'; do
+            unzip -Z -1 "$archive" | grep -Fx -- "$member" > /dev/null
+          done
+          if [[ -n "${JEC_RELEASE:-}" ]]; then
+            [[ "$archive" == "rogue_dos_tribute_jec${JEC_RELEASE}_windows.zip" ]] || {
+              echo "Windows ZIP name does not match release ${JEC_RELEASE}." >&2
+              exit 1
+            }
+          fi
+          echo "WIN_ZIP=$archive" >> "$GITHUB_ENV"
+          objdump -p rogue-dos.exe | grep 'DLL Name:' || true
+          objdump -p rogue-dos_original.exe | grep 'DLL Name:' || true
+
+      # Direct upload preserves the single-download/single-extraction layout.
+      - name: Upload Windows distribution ZIP (no outer ZIP)
+        uses: actions/upload-artifact@v7
+        with:
+          path: rogue_dos_tribute_jec*_windows.zip
+          archive: false
+          if-no-files-found: error
+
+      # Separately stage the original archive for the draft Release workflow.
+      # The v6 artifact container here is only temporary: the Release uses
+      # the original ZIP file downloaded from it, not the outer container.
+      - name: Stage Windows ZIP for Release
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.release_number != ''
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release-zip
+          cp "$WIN_ZIP" dist-release-zip/
+
+      - uses: actions/upload-artifact@v6
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.release_number != ''
+        with:
+          name: release-windows-zip
+          path: dist-release-zip/
+          if-no-files-found: error
+          compression-level: 0
+
+  source:
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.release_number != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.target_sha || github.sha }}
+
+      - name: Build and validate exact source tarball
+        env:
+          REQUESTED_RELEASE: ${{ inputs.release_number }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_RELEASE" ]]; then
+            [[ "$REQUESTED_RELEASE" =~ ^[0-9]{3}$ ]] || exit 1
+            number="$REQUESTED_RELEASE"
+          else
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]{3}$ ]] || exit 1
+            number="${GITHUB_REF_NAME#v}"
+          fi
+          grep -Fxq "const char *release = \"DOS Tribute JEC.${number}\";" vers.c || {
+            echo "vers.c release does not match JEC.${number}." >&2
+            exit 1
+          }
+          grep -Fxq "const char version[] = \"Rogue DOS Tribute JEC.${number}\";" vers.c || {
+            echo "vers.c version does not match JEC.${number}." >&2
+            exit 1
+          }
+          make dist.src JEC_RELEASE="$number"
+          archive="rogue_dos_tribute_jec${number}-src.tar.gz"
+          test -s "$archive"
+          tar -tzf "$archive" > /dev/null
+          contents=$(tar -tzf "$archive")
+          for item in \
+            Makefile Makefile.win sources.mk windows/windows-saved-games.ps1 \
+            .github/workflows/build.yml \
+            .github/workflows/build-core.yml \
+            .github/workflows/prepare-release.yml \
+            scripts/generate-homebrew-formula.py \
+            homebrew/templates/rogue-dos.rb.in; do
+            grep -Fq "/$item" <<< "$contents" || {
+              echo "Source archive is missing $item." >&2
+              exit 1
+            }
+          done
+          sha256sum "$archive"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-source-tarball
+          path: rogue_dos_tribute_jec*-src.tar.gz
+          if-no-files-found: error

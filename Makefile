@@ -31,7 +31,9 @@ else ifeq ($(ROGUE_BUILD),unix)
 # Override variables on the make command line when local adjustments are needed.
 ###############################################################################
 
-DISTNAME = rogue_dos_tribute_jec092
+# Default distribution number; release workflows override it with JEC_RELEASE.
+JEC_RELEASE ?= 092
+DISTNAME = rogue_dos_tribute_jec$(JEC_RELEASE)
 PROG ?=
 
 -include config.mk
@@ -147,10 +149,16 @@ AFILES   = README.md README_mac_linux_ja.md README_mac_linux_en.md \
            README_windows_ja.md README_windows_en.md \
            rogue_ja.txt rogue_en.txt rogue_ja.html rogue_en.html \
            Makefile Makefile.win sources.mk configure \
-           rogue.6.en.in rogue.6.ja.in .github/workflows/build.yml \
+           rogue.6.en.in rogue.6.ja.in \
+           .github/workflows/build.yml \
+           .github/workflows/build-core.yml \
+           .github/workflows/prepare-release.yml \
+           scripts/generate-homebrew-formula.py \
+           homebrew/templates/rogue-dos.rb.in \
            windows/rogue_windows.c windows/rogue_windows.h \
            windows/rogue_windows_console.c windows/rogue_windows_console.h \
-           windows/rogue-icon.rc windows/rogue.ico
+           windows/rogue-icon.rc windows/rogue.ico \
+           windows/windows-saved-games.ps1
 MISC     = LICENSE.TXT
 .PHONY: all japanese english original master wizard clean distclean stddocs dist dist.src install uninstall reinstall
 

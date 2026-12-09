@@ -2,6 +2,9 @@ name: Build Rogue DOS Tribute (JEC.092)
 
 on:
   push:
+    branches: [main]
+    tags:
+      - 'v[0-9]*'
   pull_request:
   workflow_dispatch:
 
@@ -9,71 +12,136 @@ permissions:
   contents: read
 
 jobs:
-  unix:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, name: linux-x64 }
-          - { os: macos-15, name: macos-arm64 }
-    steps:
-      - uses: actions/checkout@v6
-      - name: Install Linux curses development libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libncurses-dev
-      - name: Build normal and original-language variants
-        run: |
-          set -eu
-          make
-          mkdir -p dist
-          cp rogue dist/rogue
-          make PROGRAM=rogue_original SAVEFILE=rogue.save SCOREFILE=rogue.scr LOCKFILE=rogue.lck original
-          cp rogue_original dist/rogue_original
-      - uses: actions/upload-artifact@v6
-        with:
-          name: rogue-dos-tribute-${{ matrix.name }}
-          path: dist/
-          if-no-files-found: error
+  # Ordinary CI; tagged builds also produce the exact source/Windows assets.
+  build:
+    uses: ./.github/workflows/build-core.yml
+    permissions:
+      contents: read
 
-  windows:
-    name: windows-ucrt64-x64
-    runs-on: windows-2025
-    defaults:
-      run:
-        shell: msys2 {0}
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    concurrency:
+      group: rogue-dos-tribute-release-${{ github.ref }}
+      cancel-in-progress: false
     steps:
-      # Prevent Git's CRLF conversion from damaging shell scripts.
-      - name: Configure Git line endings
-        shell: pwsh
-        run: git config --global core.autocrlf input
-      - uses: actions/checkout@v6
-      - uses: msys2/setup-msys2@v2
+      - name: Checkout release source for the Formula template
+        uses: actions/checkout@v6
         with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            make
-            zip
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-binutils
-            mingw-w64-ucrt-x86_64-pdcurses
-      - name: Build Windows distribution (both editions in one ZIP)
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download source distribution
+        uses: actions/download-artifact@v6
+        with:
+          name: release-source-tarball
+          path: release/source
+
+      - name: Download original Windows distribution
+        uses: actions/download-artifact@v6
+        with:
+          name: release-windows-zip
+          path: release/windows
+
+      - name: Validate release tag and archives
+        id: assets
         run: |
-          set -eu
-          make dist.win
-          # archive: false accepts exactly one file; reject stale or missing ZIPs.
-          set -- rogue_dos_tribute_jec*_windows.zip
-          if [ "$#" -ne 1 ] || [ ! -s "$1" ]; then
-            echo 'Expected exactly one Windows distribution ZIP.' >&2
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]{3}$ ]] || {
+            echo 'Release tag must be v plus exactly three digits.' >&2; exit 1;
+          }
+          number="${GITHUB_REF_NAME#v}"
+          grep -Fxq "const char *release = \"DOS Tribute JEC.${number}\";" vers.c || {
+            echo "vers.c release does not match ${number}." >&2; exit 1;
+          }
+          shopt -s nullglob
+          sources=(release/source/*.tar.gz)
+          windows=(release/windows/*.zip)
+          if (( ${#sources[@]} != 1 || ${#windows[@]} != 1 )); then
+            echo 'Expected exactly one source tar.gz and one Windows ZIP.' >&2
             exit 1
           fi
-      - name: Upload Windows distribution ZIP (without an outer ZIP)
-        uses: actions/upload-artifact@v7
+          source_file="${sources[0]}"
+          windows_file="${windows[0]}"
+          [[ "$(basename "$source_file")" == "rogue_dos_tribute_jec${number}-src.tar.gz" ]] || {
+            echo 'Source archive name does not match tag.' >&2; exit 1;
+          }
+          [[ "$(basename "$windows_file")" == "rogue_dos_tribute_jec${number}_windows.zip" ]] || {
+            echo 'Windows archive name does not match tag.' >&2; exit 1;
+          }
+          tar -tzf "$source_file" > /dev/null
+          unzip -tq "$windows_file" > /dev/null
+          for member in 'Rogue DOS Tribute/rogue-dos.exe' \
+                        'Rogue DOS Tribute/rogue-dos_original.exe'; do
+            unzip -Z -1 "$windows_file" | grep -Fx -- "$member" > /dev/null
+          done
+          echo "source_file=$source_file" >> "$GITHUB_OUTPUT"
+          echo "windows_file=$windows_file" >> "$GITHUB_OUTPUT"
+          echo "release_number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and check Homebrew Formula
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          SOURCE_FILE: ${{ steps.assets.outputs.source_file }}
+        run: |
+          set -euo pipefail
+          python3 scripts/generate-homebrew-formula.py \
+            --tag "$RELEASE_TAG" \
+            --source "$SOURCE_FILE" \
+            --output-dir homebrew-formulas
+          ruby -c homebrew-formulas/rogue-dos.rb
+
+      - name: Create draft Release from original archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SOURCE_FILE: ${{ steps.assets.outputs.source_file }}
+          WINDOWS_FILE: ${{ steps.assets.outputs.windows_file }}
+          RELEASE_NUMBER: ${{ steps.assets.outputs.release_number }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists. It will not be changed." >&2
+            exit 1
+          fi
+          gh release create "$TAG" "$SOURCE_FILE" "$WINDOWS_FILE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft \
+            --title "Rogue DOS Tribute JEC.$RELEASE_NUMBER" \
+            --notes "Rogue DOS Tribute JEC.$RELEASE_NUMBER source and Windows distribution."
+
+      # This Formula is a proposal, NOT automatically pushed to homebrew-game.
+      - name: Upload Homebrew Formula as an Actions artifact
+        uses: actions/upload-artifact@v6
         with:
-          path: rogue_dos_tribute_jec*_windows.zip
-          archive: false
+          name: homebrew-formula-${{ github.ref_name }}
+          path: homebrew-formulas/
           if-no-files-found: error
+
+      - name: Summarize attached assets and SHA-256
+        env:
+          SOURCE_FILE: ${{ steps.assets.outputs.source_file }}
+          WINDOWS_FILE: ${{ steps.assets.outputs.windows_file }}
+        run: |
+          set -euo pipefail
+          {
+            echo '### Draft Release assets'
+            echo ''
+            echo 'Source tar.gz (for Homebrew Formula):'
+            echo '```text'
+            sha256sum "$SOURCE_FILE"
+            echo '```'
+            echo ''
+            echo 'Original Windows ZIP (no nesting):'
+            echo '```text'
+            sha256sum "$WINDOWS_FILE"
+            echo '```'
+            echo ''
+            echo 'Formula is in this run under Artifacts.'
+            echo 'Publish the draft Release before updating homebrew-game.'
+          } >> "$GITHUB_STEP_SUMMARY"
