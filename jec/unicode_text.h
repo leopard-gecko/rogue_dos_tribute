@@ -9,8 +9,14 @@
 size_t jrogue_text_next(const char *text, size_t pos);
 size_t jrogue_text_prev(const char *text, size_t pos);
 size_t jrogue_text_prefix(const char *text, size_t max_bytes);
+/* Longest prefix of complete UTF-8 graphemes fitting both limits. */
+size_t jrogue_text_prefix_columns(const char *text, size_t max_bytes,
+    int max_columns);
 /* Width is terminal columns, not bytes or code points. */
 int jrogue_text_width(const char *text);
+/* Conservative width for curses terminals that draw emoji sequences as
+ * separate Unicode scalars instead of a single grapheme. */
+int jrogue_text_terminal_width(const char *text);
 int jrogue_text_width_n(const char *text, size_t max_bytes);
 int mbstrlen(const char *text);   /* Legacy width interface. */
 /* Expected byte count of a UTF-8 sequence (1 for ASCII/invalid lead). */

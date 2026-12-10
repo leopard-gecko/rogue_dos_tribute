@@ -149,14 +149,9 @@ score_should_show_rank(const SCORE *scp, const char *rank)
     if (score_rank_index(scp) <= 0 || scp->sc_name[0] == '\0' || rank == NULL)
         return FALSE;
 
-    if (jrogue_lang_is_japanese) {
-        name_len = (int) mbstrlen(scp->sc_name);
-        rank_len = (int) mbstrlen(rank);
-    }
-    else {
-        name_len = (int) strlen(scp->sc_name);
-        rank_len = (int) strlen(rank);
-    }
+    /* Player names may be UTF-8 even when the UI is in English. */
+    name_len = jrogue_text_terminal_width(scp->sc_name);
+    rank_len = (int) mbstrlen(rank);
 
     return (name_len + 10 + rank_len) < _COLS;
 }
@@ -228,16 +223,17 @@ score_format_tail(const SCORE *scp, char *tail, size_t size,
 }
 
 static void
-score_print_record_colored(const SCORE *scp, const char *tail, int highlight)
+score_print_record_colored(const SCORE *scp, const char *name,
+    const char *tail, int highlight)
 {
     score_set_line_color(highlight);
     printf("%-5d ", scp->sc_score);
 
     if (highlight)
-        printf("%s", scp->sc_name);
+        printf("%s", name);
     else {
         score_set_name_color();
-        printf("%s", scp->sc_name);
+        printf("%s", name);
         score_set_line_color(FALSE);
     }
 
@@ -245,9 +241,10 @@ score_print_record_colored(const SCORE *scp, const char *tail, int highlight)
 }
 
 static void
-score_print_record_plain(const SCORE *scp, const char *tail)
+score_print_record_plain(const SCORE *scp, const char *name,
+    const char *tail)
 {
-    printf("%-5d %s%s", scp->sc_score, scp->sc_name, tail);
+    printf("%-5d %s%s", scp->sc_score, name, tail);
 }
 
 static void
@@ -256,6 +253,7 @@ score_print_list(SCORE *top_ten, SCORE *endp, SCORE *highlight,
 {
     SCORE *scp, *sc2;
     char tail[240];
+    char display_name[MAXSTR];
 #ifdef MASTER
     char buf[240];
     int i;
@@ -275,14 +273,30 @@ score_print_list(SCORE *top_ten, SCORE *endp, SCORE *highlight,
     for (scp = top_ten; scp < endp; scp++)
     {
 	if (scp->sc_score) {
+            size_t display_bytes;
+            int prefix_width, available;
+            char prefix[40];
+
             score_format_tail(scp, tail, sizeof tail, reason);
+            /* Existing score files are unchanged.  Restrict legacy names
+             * only on screen, so they cannot wrap the 80-column listing. */
+            display_bytes = jrogue_text_prefix_columns(scp->sc_name,
+                sizeof display_name - 1, PLAYER_NAME_MAX_COLS);
+            memcpy(display_name, scp->sc_name, display_bytes);
+            display_name[display_bytes] = '\0';
+            snprintf(prefix, sizeof prefix, "%-5d ", scp->sc_score);
+            prefix_width = jrogue_text_width(prefix);
+            available = _COLS - 1 - prefix_width -
+                jrogue_text_terminal_width(display_name);
+            tail[jrogue_text_prefix_columns(tail, sizeof tail - 1,
+                available < 0 ? 0 : available)] = '\0';
 
             if (jrogue_score_color_output)
-                score_print_record_colored(scp, tail, sc2 == scp);
+                score_print_record_colored(scp, display_name, tail, sc2 == scp);
 	    else {
                 if (sc2 == scp)
 	            md_raw_standout();
-                score_print_record_plain(scp, tail);
+                score_print_record_plain(scp, display_name, tail);
             }
 
 #ifdef MASTER
@@ -619,12 +633,12 @@ rip_wadd_curtain_fill(WINDOW *wn)
 
 static void
 rip_wbox_center_text_attr(WINDOW *wn, int row, int left, int width,
-    const char *text, int mono_underline)
+    const char *text, int mono_underline, int player_name)
 {
     int inner_width, len, col, i;
 
     inner_width = width - 2;
-    len = (int) mbstrlen(text);
+    len = player_name ? jrogue_text_terminal_width(text) : (int)mbstrlen(text);
     col = left + 1 + (inner_width - len) / 2;
     if (col < left + 1)
         col = left + 1;
@@ -646,19 +660,23 @@ static void
 rip_wbox_center_text(WINDOW *wn, int row, int left, int width,
     const char *text)
 {
-    rip_wbox_center_text_attr(wn, row, left, width, text, FALSE);
+    rip_wbox_center_text_attr(wn, row, left, width, text, FALSE, FALSE);
 }
 
 static void
 rip_wbox_center_name(WINDOW *wn, int row, int left, int width,
     const char *text)
 {
-    /*
-     * The DOS 1.48 version used an underlined player name on monochrome
-     * displays, while color displays distinguished it by color instead.
-     * Keep the current color grave unchanged and underline only in mono.
-     */
-    rip_wbox_center_text_attr(wn, row, left, width, text, TRUE);
+    char shown[MAXSTR];
+    size_t length;
+
+    /* The DOS 1.48 version underlined the player's name on monochrome.
+     * Names in older saved games can exceed the new 23-column input limit:
+     * keep the stored name, but never let its display erase the grave border. */
+    length = jrogue_text_prefix_columns(text, sizeof shown - 1, width - 2);
+    memcpy(shown, text, length);
+    shown[length] = '\0';
+    rip_wbox_center_text_attr(wn, row, left, width, shown, TRUE, TRUE);
 }
 
 static void

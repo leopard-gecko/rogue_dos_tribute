@@ -266,7 +266,7 @@ main(int argc, char **argv)
 	parse_opts(env);
     jrogue_apply_language();
     if (env == NULL || whoami[0] == '\0')
-        strucpy(whoami, md_getusername(), strlen(md_getusername()));
+        jrogue_set_player_name(md_getusername());
 #ifdef _WIN32
     free(env); /* parse_opts() has already copied all string options. */
 #endif

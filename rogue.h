@@ -35,6 +35,8 @@ int jrogue_start_curtain_is_covered(void);
 #define MAXPASS		13	/* upper limit on number of passages */
 #define	NUMLINES	24
 #define	NUMCOLS		80
+/* DOS 1.48 accepts at most 23 character cells for the player name. */
+#define PLAYER_NAME_MAX_COLS 23
 #define STATLINE		(NUMLINES - 1)
 #define BORE_LEVEL	50
 
@@ -687,6 +689,7 @@ THING	*pack_obj(int ch, int *chp);
 int	pack_char(const THING *obj);
 int	pack_room(int from_floor, THING *obj);
 void	parse_opts(char *str);
+void	jrogue_set_player_name(const char *name);
 void 	passnum(void);
 int	passwd(void);
 const char *pick_color(const char *col);

@@ -291,6 +291,71 @@ jrogue_text_width_n(const char *text, size_t max_bytes)
     return cells;
 }
 
+/* Some curses implementations reserve a cell for each scalar in emoji ZWJ
+ * sequences and regional-indicator pairs.  Use the greater of that width
+ * and the grapheme width so the tombstone border is never overwritten. */
+static int
+cluster_terminal_cells(const unsigned char *s, size_t start, size_t end)
+{
+    size_t pos = start;
+    int total = 0;
+    int grapheme = cluster_cells(s, start, end);
+
+    while (pos < end)
+    {
+        uint32_t cp;
+        pos = read_scalar(s, pos, end, &cp);
+        total += scalar_cells(cp);
+    }
+    return total > grapheme ? total : grapheme;
+}
+
+int
+jrogue_text_terminal_width(const char *text)
+{
+    size_t at = 0, len;
+    int cells = 0;
+
+    if (!text)
+        return 0;
+    len = strlen(text);
+    while (at < len)
+    {
+        size_t end = cluster_end((const unsigned char *)text, at, len);
+        cells += cluster_terminal_cells((const unsigned char *)text, at, end);
+        at = end;
+    }
+    return cells;
+}
+
+/* Unlike a byte-count limit, this matches the original DOS character-cell
+ * allowance while preserving UTF-8 grapheme boundaries. */
+size_t
+jrogue_text_prefix_columns(const char *text, size_t max_bytes,
+    int max_columns)
+{
+    size_t at = 0, len;
+    int columns = 0;
+
+    if (!text || max_columns < 0)
+        return 0;
+    len = strlen(text);
+    while (at < len)
+    {
+        size_t end = cluster_end((const unsigned char *)text, at, len);
+        int width;
+
+        if (end > max_bytes)
+            break;
+        width = cluster_terminal_cells((const unsigned char *)text, at, end);
+        if (width > max_columns - columns)
+            break;
+        columns += width;
+        at = end;
+    }
+    return at;
+}
+
 int
 jrogue_text_width(const char *text)
 {

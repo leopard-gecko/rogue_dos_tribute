@@ -401,8 +401,24 @@ get_bool(void *vp, WINDOW *win)
  * get_str:
  *	Set a string option
  */
-#define MAXINP	48	/* max string to read from terminal or environment */
+#define MAXINP	48	/* non-name string option input limit, in bytes */
 
+/* The original DOS 1.48 accepts 23 name characters.  For UTF-8 builds,
+ * count terminal cells rather than bytes, and never split a grapheme.  This
+ * function applies only when a NEW name is set; saved games and old score
+ * records are never altered on load. */
+void
+jrogue_set_player_name(const char *name)
+{
+    size_t length;
+
+    if (name == NULL)
+        return;
+    length = jrogue_text_prefix_columns(name, MAXSTR - 1,
+        PLAYER_NAME_MAX_COLS);
+    memmove(whoami, name, length);
+    whoami[length] = '\0';
+}
 
 static int
 str_read_utf8_char(WINDOW *win, int first, char *out)
@@ -432,7 +448,8 @@ str_read_utf8_char(WINDOW *win, int first, char *out)
 }
 
 static void
-str_redraw_edit(WINDOW *win, int y, int x, const char *buf, int pos)
+str_redraw_edit(WINDOW *win, int y, int x, const char *buf, int pos,
+    int name_option)
 {
     jrogue_wset_normal_attr(win);
     wmove(win, y, x);
@@ -442,7 +459,16 @@ str_redraw_edit(WINDOW *win, int y, int x, const char *buf, int pos)
     waddstr(win, buf);
 #endif
     wclrtoeol(win);
-    wmove(win, y, x + jrogue_text_width_n(buf, (size_t)pos));
+    if (name_option)
+    {
+        char prefix[MAXSTR];
+        size_t end = (size_t)pos;
+        memcpy(prefix, buf, end);
+        prefix[end] = '\0';
+        wmove(win, y, x + jrogue_text_terminal_width(prefix));
+    }
+    else
+        wmove(win, y, x + jrogue_text_width_n(buf, (size_t)pos));
     option_refresh(win);
 }
 
@@ -532,6 +558,9 @@ get_str(void *vopt, WINDOW *win)
     char *opt = (char *) vopt;
     int oy, ox;
     int c, len, pos, next, clen;
+    int name_option = (opt == whoami);
+    int name_modified = FALSE;
+    size_t max_bytes = name_option ? MAXSTR - 1 : MAXINP;
     char chbuf[5];
     static char buf[MAXSTR];
 
@@ -547,8 +576,13 @@ get_str(void *vopt, WINDOW *win)
 	 * Prompts on the main screen, such as scroll/ring/stick naming,
 	 * start with an empty input field.
 	 */
-	/* Keep a whole UTF-8 grapheme when an old value exceeds MAXINP. */
-	len = (int)jrogue_text_prefix(opt, MAXINP);
+	/* Old saved names may exceed the new 23-column entry limit.
+	 * Show an editable prefix, but preserve the full existing name if the
+	 * user leaves this field unchanged. */
+	len = name_option
+	    ? (int)jrogue_text_prefix_columns(opt, max_bytes,
+	        PLAYER_NAME_MAX_COLS)
+	    : (int)jrogue_text_prefix(opt, max_bytes);
 	memcpy(buf, opt, (size_t)len);
 	buf[len] = '\0';
     }
@@ -558,7 +592,7 @@ get_str(void *vopt, WINDOW *win)
 	len = 0;
     }
     pos = len;
-    str_redraw_edit(win, oy, ox, buf, pos);
+    str_redraw_edit(win, oy, ox, buf, pos, name_option);
     jrogue_show_cursor(TRUE);
 
     /*
@@ -579,13 +613,13 @@ get_str(void *vopt, WINDOW *win)
 	if (c == KEY_LEFT)
 	{
 	    pos = (int)jrogue_text_prev(buf, (size_t)pos);
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    str_redraw_edit(win, oy, ox, buf, pos, name_option);
 	    continue;
 	}
 	if (c == KEY_RIGHT)
 	{
 	    pos = (int)jrogue_text_next(buf, (size_t)pos);
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    str_redraw_edit(win, oy, ox, buf, pos, name_option);
 	    continue;
 	}
 	if (c == KEY_BACKSPACE || c == erasechar() || c == '\b' || c == 0177)
@@ -597,7 +631,9 @@ get_str(void *vopt, WINDOW *win)
 		len -= pos - prev;
 		pos = prev;
 	    }
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    if (name_option)
+	        name_modified = TRUE;
+	    str_redraw_edit(win, oy, ox, buf, pos, name_option);
 	    continue;
 	}
 	if (c == KEY_DC)
@@ -607,8 +643,10 @@ get_str(void *vopt, WINDOW *win)
 		next = (int)jrogue_text_next(buf, (size_t)pos);
 		memmove(&buf[pos], &buf[next], (size_t)(len - next + 1));
 		len -= next - pos;
+		if (name_option)
+		    name_modified = TRUE;
 	    }
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    str_redraw_edit(win, oy, ox, buf, pos, name_option);
 	    continue;
 	}
 	if (c == killchar())	/* process kill character */
@@ -616,7 +654,9 @@ get_str(void *vopt, WINDOW *win)
 	    len = 0;
 	    pos = 0;
 	    buf[0] = '\0';
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    if (name_option)
+	        name_modified = TRUE;
+	    str_redraw_edit(win, oy, ox, buf, pos, name_option);
 	    continue;
 	}
 	if (len == 0 && pos == 0)
@@ -625,11 +665,16 @@ get_str(void *vopt, WINDOW *win)
 		break;
 	    else if (c == '~')
 	    {
-		len = (int)jrogue_text_prefix(home, MAXINP);
+		len = name_option
+		    ? (int)jrogue_text_prefix_columns(home, max_bytes,
+		        PLAYER_NAME_MAX_COLS)
+		    : (int)jrogue_text_prefix(home, max_bytes);
 		memcpy(buf, home, (size_t)len);
 		buf[len] = '\0';
 		pos = len;
-		str_redraw_edit(win, oy, ox, buf, pos);
+		if (name_option)
+		    name_modified = TRUE;
+		str_redraw_edit(win, oy, ox, buf, pos, name_option);
 		continue;
 	    }
 	}
@@ -649,19 +694,33 @@ get_str(void *vopt, WINDOW *win)
 	    putchar(CTRL('G'));
 	    continue;
 	}
-	if (len + clen > MAXINP)
+	if ((size_t)len + (size_t)clen > max_bytes)
 	    putchar(CTRL('G'));
 	else
 	{
 	    memmove(&buf[pos + clen], &buf[pos], (size_t)(len - pos + 1));
 	    memcpy(&buf[pos], chbuf, (size_t)clen);
-	    len += clen;
-	    pos += clen;
-	    str_redraw_edit(win, oy, ox, buf, pos);
+	    buf[len + clen] = '\0';
+	    if (name_option && jrogue_text_terminal_width(buf) > PLAYER_NAME_MAX_COLS)
+	    {
+		/* Refuse this character, exactly as the DOS input limit does.
+		 * Revert by bytes so a UTF-8 sequence is never divided. */
+		memmove(&buf[pos], &buf[pos + clen], (size_t)(len - pos + 1));
+		putchar(CTRL('G'));
+	    }
+	    else
+	    {
+		len += clen;
+		pos += clen;
+		if (name_option)
+		    name_modified = TRUE;
+		str_redraw_edit(win, oy, ox, buf, pos, name_option);
+	    }
 	}
     }
     keypad(win, TRUE);	/* Restore command/menu special-key decoding. */
-    if (len > 0 || get_str_allow_empty)	/* usually only change if typed */
+    if ((len > 0 || get_str_allow_empty) &&
+        (!name_option || name_modified))	/* preserve untouched legacy names */
 	jrogue_strlcpy(opt, buf, MAXSTR);
     jrogue_wset_normal_attr(win);
 #ifdef _WIN32
@@ -813,6 +872,35 @@ parse_opts(char *str)
 		     */
 		    for (str = sp + 1; *str == '='; str++)
 			continue;
+		    if (op->o_opt == whoami)
+		    {
+			/* Name is the only string option with the DOS 1.48
+			 * 23-column cap; don't impose MAXINP on UTF-8 bytes. */
+			char saved;
+			char expanded[MAXSTR];
+			const char *suffix;
+			size_t home_len;
+
+			for (sp = str; *sp && *sp != ','; sp++)
+			    continue;
+			saved = *sp;
+			*sp = '\0';
+			if (*str == '~')
+			{
+			    suffix = str + 1;
+			    while (*suffix == '/')
+				++suffix;
+			    jrogue_strlcpy(expanded, home, sizeof expanded);
+			    home_len = strlen(expanded);
+			    jrogue_strlcpy(expanded + home_len, suffix,
+				sizeof expanded - home_len);
+			    jrogue_set_player_name(expanded);
+			}
+			else
+			    jrogue_set_player_name(str);
+			*sp = saved;
+			break;
+		    }
 		    if (*str == '~')
 		    {
 			jrogue_strlcpy((char *) op->o_opt, home, MAXSTR);	  /* NOSTRICT */
