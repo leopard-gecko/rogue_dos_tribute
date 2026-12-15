@@ -204,6 +204,13 @@ main(int argc, char **argv)
     int windows_argument_index = 1;
 #endif
 
+    /* ncurses waits to distinguish a standalone Esc from an escape-sequence
+     * key.  Use the same 100 ms default as the options editor, while allowing
+     * an explicitly configured ESCDELAY to take precedence.  Native Windows
+     * keyboard input has its own Esc handling and must remain unchanged. */
+#ifndef _WIN32
+    (void)setenv("ESCDELAY", "100", 0);
+#endif
     jrogue_init_locale();
 #ifdef _WIN32
     /* A Windows UTF-16 environment value cannot safely be read via the
